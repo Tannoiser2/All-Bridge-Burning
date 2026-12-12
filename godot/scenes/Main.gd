@@ -791,14 +791,35 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-var _touch_pts: Dictionary = {}
+var tocco := ToccoMappa.new()
+var _tocco_in_mappa := false
+var _resto_pan := Vector2.ZERO
 
 
-## Zoom da rotellina (sull'area mappa), gesto magnify (trackpad) e pinch (touch).
+## Zoom da rotellina (sull'area mappa), gesto magnify (trackpad) e dita (touch):
+## un dito sposta, due dita pizzicano; staccando un dito la mappa non salta.
 func _input(event: InputEvent) -> void:
 	if _board == null:
 		return
 	var board_rect := Rect2(_board.global_position, _board.size)
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		if event is InputEventScreenTouch and event.pressed and not tocco.attivo():
+			_tocco_in_mappa = board_rect.has_point(event.position)
+			_resto_pan = Vector2.ZERO
+		if not _tocco_in_mappa:
+			return
+		var g := tocco.evento(event)
+		if g["zoom"] != 1.0:
+			_zoom_at(g["zoom"], g["centro"])
+		if g["sposta"] != Vector2.ZERO:
+			_sposta_mappa(g["sposta"])
+		if event is InputEventScreenDrag:
+			get_viewport().set_input_as_handled()
+		return
+	# il mouse simulato dal tocco non deve trascinare la mappa una seconda volta (il tocco è già gestito qui)
+	if ToccoMappa.mouse_finto(event) and event is InputEventMouseMotion and _tocco_in_mappa and tocco.attivo():
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and board_rect.has_point(event.position):
 			_zoom_at(1.15, event.position)
@@ -810,25 +831,16 @@ func _input(event: InputEvent) -> void:
 		if board_rect.has_point(event.position):
 			_zoom_at(event.factor, event.position)
 			get_viewport().set_input_as_handled()
-	elif event is InputEventScreenTouch:
-		if event.pressed:
-			_touch_pts[event.index] = event.position
-		else:
-			_touch_pts.erase(event.index)
-	elif event is InputEventScreenDrag and _touch_pts.has(event.index):
-		if _touch_pts.size() == 2:
-			var other := Vector2.ZERO
-			for i in _touch_pts:
-				if i != event.index:
-					other = _touch_pts[i]
-			var d_old: float = (_touch_pts[event.index] as Vector2).distance_to(other)
-			_touch_pts[event.index] = event.position
-			var d_new: float = (event.position as Vector2).distance_to(other)
-			if d_old > 8.0 and d_new > 8.0:
-				_zoom_at(d_new / d_old, (event.position + other) * 0.5)
-				get_viewport().set_input_as_handled()
-		else:
-			_touch_pts[event.index] = event.position
+
+
+## Trascina la mappa sotto il dito (lo scorrimento è a pixel interi: il resto si accumula).
+func _sposta_mappa(rel: Vector2) -> void:
+	_resto_pan -= rel
+	var dx := int(_resto_pan.x)
+	var dy := int(_resto_pan.y)
+	_resto_pan -= Vector2(dx, dy)
+	_board.scroll_horizontal += dx
+	_board.scroll_vertical += dy
 
 
 # ---------------------------------------------------------------------------
